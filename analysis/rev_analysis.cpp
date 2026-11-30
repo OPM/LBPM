@@ -48,6 +48,11 @@ void ScaLBL_REV::ReadParams(string filename, bool hydraulic_default) {
     else{
         return;
     } 
+
+    if (comm.getSize() != 1)
+        ERROR("REV requires one MPI process: use Domain.nproc=1,1,1 and mpirun -np 1. For parallel permeability-only runs, remove the REV block from the input.");
+
+
     auto mrt_db = db->keyExists("MRT") ? db->getDatabase("MRT") : nullptr;
 
     size_step = 0.1;
