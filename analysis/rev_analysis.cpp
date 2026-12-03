@@ -517,7 +517,7 @@ void ScaLBL_REV::DetRevAnalysisImpl(const ModelData &model) {
         if (hydraulic_log.tellp() == 0) {
             hydraulic_log << "iter_step x_size_um x_size_vx "
                           << "permeability rev_perm_um rev_perm_vx RE_perm CC_perm "
-                          << "tortuosity rev_tort_um rev_tort_vx RE_tort CC_tort\n";
+                          << "tortuosity rev_tort_um rev_tort_vx RE_tort(tort-1) CC_tort(tort-1)\n";
         }
     }
 
