@@ -530,24 +530,17 @@ void ScaLBL_REV::DetRevAnalysisImpl(const ModelData &model) {
                static_cast<size_t>(iter_step) < sub_volume.size());
         x_size = std::max(1, std::min(x_size, max_x_size));
 
-        //(still have to test for 2d geometries)
-        int y_size = (Ny - 2) * x_size / (Nx - 2);
-        int z_size = (Nz - 2) * x_size / (Nx - 2);
+        // Keep every window dimension at least one voxel.
+        int y_size = std::max(1, (Ny - 2) * x_size / (Nx - 2));
+        int z_size = std::max(1, (Nz - 2) * x_size / (Nx - 2));
 
         int start_x = (Nx - 2 - x_size) / 2 + 1;
         int start_y = (Ny - 2 - y_size) / 2 + 1;
         int start_z = (Nz - 2 - z_size) / 2 + 1;
 
-        int end_x = (Nx - 2 + x_size) / 2 + 1;
-        int end_y = (Ny - 2 + y_size) / 2 + 1;
-        int end_z = (Nz - 2 + z_size) / 2 + 1;
-
-        start_x = std::max(1, start_x);
-        end_x = std::min(Nx-2, end_x);
-        start_y = std::max(1, start_y);
-        end_y = std::min(Ny-2, end_y);
-        start_z = std::max(1, start_z);
-        end_z = std::min(Nz-2, end_z);
+        int end_x = start_x + x_size - 1;
+        int end_y = start_y + y_size - 1;
+        int end_z = start_z + z_size - 1;
 
         // The common voxel volume cancels in V_(i-1) / V_i.
         sub_volume[iter_step] = static_cast<double>(end_x - start_x + 1) *
