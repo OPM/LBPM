@@ -494,7 +494,9 @@ void ScaLBL_REV::DetRevAnalysisImpl(const ModelData &model) {
     rev_x_tort = -1;
     rev_x_surf = -1;
 
-    int vector_size_x = 1000;
+    // Exclude halo cells; allow one entry per one-voxel growth step.
+    const int vector_size_x = std::max({Nx - 2, Ny - 2, Nz - 2});
+    ASSERT(Nx > 2 && Ny > 2 && Nz > 2);
     std::vector<double> sub_volume(vector_size_x);
     std::vector<double> perm(vector_size_x);
     std::vector<double> poro(vector_size_x);
@@ -524,7 +526,9 @@ void ScaLBL_REV::DetRevAnalysisImpl(const ModelData &model) {
 
     const int max_x_size = Nx - 2;
     while (true) {
-        x_size = std::min(x_size, max_x_size);
+        ASSERT(iter_step >= 0 &&
+               static_cast<size_t>(iter_step) < sub_volume.size());
+        x_size = std::max(1, std::min(x_size, max_x_size));
 
         //(still have to test for 2d geometries)
         int y_size = (Ny - 2) * x_size / (Nx - 2);
