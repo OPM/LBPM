@@ -111,6 +111,9 @@ void ScaLBL_ColorModel::ReadParams(string filename) {
     if (color_db->keyExists("flux")) {
         flux = color_db->getScalar<double>("flux");
     }
+    if (color_db->keyExists("timestep")) {
+        timestep = color_db->getScalar<int>("timestep");
+    }
     inletA = 1.f;
     inletB = 0.f;
     outletA = 0.f;
@@ -180,7 +183,15 @@ void ScaLBL_ColorModel::ReadParams(string filename) {
                        "pressure boundary condition \n");
         }
         domain_db->putScalar<int>("BC", BoundaryCondition);
-    } else if (protocol == "core flooding") {
+    } else if (protocol == "sw_steady") {
+        if (BoundaryCondition != 3) {
+            BoundaryCondition = 3;
+            if (rank == 0)
+                printf("WARNING: protocol (sw_steady) supports only constant "
+                       "pressure boundary condition \n");
+        }
+        domain_db->putScalar<int>("BC", BoundaryCondition);
+	} else if (protocol == "core flooding") {
         if (rank == 0)
             printf("Using core flooding protocol \n");
         if (BoundaryCondition != 4) {
@@ -669,7 +680,6 @@ double ScaLBL_ColorModel::Run(int returntime) {
     bool RESCALE_FORCE = false;
     bool SET_CAPILLARY_NUMBER = false;
     bool TRIGGER_FORCE_RESCALE = false;
-    double tolerance = 0.01;
     auto WettingConvention = color_db->getWithDefault<std::string>( "WettingConvention", "none" );
     auto current_db = db->cloneDatabase();
     auto flow_db = db->getDatabase("FlowAdaptor");
@@ -695,9 +705,8 @@ double ScaLBL_ColorModel::Run(int returntime) {
             color_db->getScalar<int>("rescale_force_after_timestep");
         RESCALE_FORCE = true;
     }
-    if (analysis_db->keyExists("tolerance")) {
-        tolerance = analysis_db->getScalar<double>("tolerance");
-    }
+    double tolerance = analysis_db->getWithDefault<double>("tolerance", 1e-5);
+    int analysis_interval = analysis_db->getWithDefault<int>("analysis_interval", 1000);
     
     runAnalysis analysis(current_db, rank_info, ScaLBL_Comm, Dm, Np, Regular,
                          Map);
@@ -803,7 +812,7 @@ double ScaLBL_ColorModel::Run(int returntime) {
             Den); // allow initial ramp-up to get closer to steady state
 
         CURRENT_TIMESTEP += 2;
-        if (CURRENT_TIMESTEP > MIN_STEADY_TIMESTEPS && BoundaryCondition == 0) {
+        if (CURRENT_TIMESTEP % analysis_interval == 0 && CURRENT_TIMESTEP > MIN_STEADY_TIMESTEPS && BoundaryCondition == 0) {
             analysis.finish();
 
             double volB = Averages->gwb.V;
@@ -840,7 +849,7 @@ double ScaLBL_ColorModel::Run(int returntime) {
                 fabs(muA * flow_rate_A + muB * flow_rate_B) / (5.796 * alpha);
 
             bool isSteady = false;
-            if ((fabs((Ca - Ca_previous) / Ca) < tolerance &&
+            if ((fabs((Ca - Ca_previous) / analysis_interval / Ca) < tolerance &&
                  CURRENT_TIMESTEP > MIN_STEADY_TIMESTEPS))
                 isSteady = true;
             if (CURRENT_TIMESTEP >= MAX_STEADY_TIMESTEPS)
@@ -1110,7 +1119,12 @@ double ScaLBL_ColorModel::Run(int returntime) {
                         printf("Ca = %f, (previous = %f) \n", Ca, Ca_previous);
                     }
                 }
+
+                break; // steady-state achieved, exit.
             }
+
+            // save for convergence checks
+            Ca_previous = Ca;
         }
     }
     analysis.finish();
@@ -1139,11 +1153,9 @@ double ScaLBL_ColorModel::Run(int returntime) {
 void ScaLBL_ColorModel::Run() {
     int nprocs = nprocx * nprocy * nprocz;
     const RankInfoStruct rank_info(rank, nprocx, nprocy, nprocz);
-    int analysis_interval =
-        1000; // number of timesteps in between in situ analysis
-    if (analysis_db->keyExists("analysis_interval")) {
-        analysis_interval = analysis_db->getScalar<int>("analysis_interval");
-    }
+
+    int analysis_interval = analysis_db->getWithDefault<int>("analysis_interval", 1000);
+    double tolerance = analysis_db->getWithDefault<double>("tolerance", 0.0);
 
     //************ MAIN ITERATION LOOP ***************************************/
     comm.barrier();
@@ -1155,7 +1167,11 @@ void ScaLBL_ColorModel::Run() {
                          Map);
     //analysis.createThreads( analysis_method, 4 );
     auto t1 = std::chrono::system_clock::now();
-    while (timestep < timestepMax) {
+
+    double delta_sw = 1.0;
+    double sw_prev = -1.0;
+
+    while (timestep < timestepMax && delta_sw > tolerance) {
         PROFILE_START("Update");
 
         // *************ODD TIMESTEP*************
@@ -1252,13 +1268,23 @@ void ScaLBL_ColorModel::Run() {
         //************************************************************************
         PROFILE_STOP("Update");
 
-        if (rank == 0 && timestep % analysis_interval == 0 &&
-            BoundaryCondition == 4) {
-            printf("%i %f \n", timestep, din);
-        }
         // Run the analysis
         analysis.basic(timestep, current_db, *Averages, Phi, Pressure, Velocity,
                        fq, Den);
+
+        if (timestep % analysis_interval == 0){
+            analysis.finish();
+
+            double volA = Averages->gnb.V / Dm->Volume;
+            double volB = Averages->gwb.V / Dm->Volume;
+            double sw = volB / (volA + volB);
+
+            delta_sw = fabs(sw - sw_prev) / analysis_interval / sw;
+            if (rank == 0)
+                printf("t: %d sw: %0.5e dSw/dt: %.5e\n", timestep, sw, delta_sw);
+
+            sw_prev = sw;
+        }
     }
     analysis.finish();
     PROFILE_STOP("Loop");
