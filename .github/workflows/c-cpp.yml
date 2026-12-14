@@ -2,101 +2,72 @@ name: LBPM CI
 
 on:
   workflow_dispatch:
+    inputs:
+      check_cuda:
+        description: Also compile the CUDA target without running GPU tests
+        type: boolean
+        default: false
   push:
     branches: [master, dev]
   pull_request:
     branches: [master, dev]
 
+permissions:
+  contents: read
+
+env:
+  BASE_PREFIX: ghcr.io/poro-labcc/
+  BASE_VERSION: '1.0'
+  BUILD_JOBS: '4'
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    env:
-      MPI_VERSION: "4.1.8"
-      ZLIB_VERSION: "1.3.2"
-      HDF5_VERSION: "1.14.6"
-
-      MPI_DIR: ${{ github.workspace }}/deps/openmpi
-      LBPM_ZLIB_DIR: ${{ github.workspace }}/deps/zlib
-      LBPM_HDF5_DIR: ${{ github.workspace }}/hdf5
-
     steps:
       - uses: actions/checkout@v4
         with:
-          path: LBPM
+          persist-credentials: false
 
-      - name: Install build tools
+      # The runtime image removes test binaries. Keep the build tree for CTest.
+      - name: Build and test CPU with the development image
         run: |
-          sudo apt-get update -y
-          sudo apt-get install -y build-essential cmake wget tar
+          docker run --rm --pull=always \
+            --volume "$GITHUB_WORKSPACE:/home/lbpm/source" \
+            --workdir /home/lbpm/build-cpu \
+            --env BUILD_JOBS \
+            --env OMPI_ALLOW_RUN_AS_ROOT=1 \
+            --env OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
+            --env OMPI_MCA_plm_rsh_agent=/bin/false \
+            "${BASE_PREFIX}lbpm-base-dev:${BASE_VERSION}" \
+            bash -euo pipefail -c '
+              cmake -S /home/lbpm/source -B . \
+                -D CMAKE_BUILD_TYPE=Release \
+                -D LIB_TYPE=SHARED \
+                -D CMAKE_POSITION_INDEPENDENT_CODE=ON \
+                -D CMAKE_C_COMPILER=mpicc \
+                -D CMAKE_CXX_COMPILER=mpicxx \
+                -D CMAKE_CXX_STANDARD=14 \
+                -D MPIEXEC_EXECUTABLE=/opt/mpi/bin/mpiexec \
+                -D USE_SILO=0 -D USE_TIMER=0 -D USE_NETCDF=0 \
+                -D USE_CUDA=0 -D TEST_MAX_PROCS=1 \
+                -D USE_HDF5=1 \
+                -D HDF5_DIRECTORY=/usr/lib/x86_64-linux-gnu/hdf5/serial
+              cmake --build . --parallel "$BUILD_JOBS" --target install
+              export LD_LIBRARY_PATH="$PWD/lib:${LD_LIBRARY_PATH:-}"
+              ctest -N | tee /tmp/test-list
+              grep -Eq "Total Tests: [1-9][0-9]*" /tmp/test-list
+              ctest --output-on-failure
+            '
 
-      - name: Cache compiled deps (OpenMPI, zlib, HDF5)
-        id: cache-deps
-        uses: actions/cache@v4
+  build-cuda:
+    if: github.event_name == 'workflow_dispatch' && inputs.check_cuda
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
         with:
-          path: |
-            deps/openmpi
-            deps/zlib
-            deps/hdf5
-          key: ${{ runner.os }}-lbpm-deps-mpi${{ env.MPI_VERSION }}-zlib${{ env.ZLIB_VERSION }}-hdf5${{ env.HDF5_VERSION }}
-          restore-keys: |
-            ${{ runner.os }}-lbpm-deps-          
-
-      - name: Build OpenMPI
-        if: steps.cache-deps.outputs.cache-hit != 'true'
+          persist-credentials: false
+      - name: Compile CUDA with the project Dockerfile
         run: |
-          wget -q https://download.open-mpi.org/release/open-mpi/v4.1/openmpi-${MPI_VERSION}.tar.gz
-          tar -xzf openmpi-${MPI_VERSION}.tar.gz
-          cd openmpi-${MPI_VERSION}
-          ./configure --prefix="${MPI_DIR}"
-          make -j
-          make install
-
-      - name: Build zlib
-        if: steps.cache-deps.outputs.cache-hit != 'true'
-        run: |
-          wget -q https://zlib.net/zlib-${ZLIB_VERSION}.tar.gz
-          tar -xzf zlib-${ZLIB_VERSION}.tar.gz
-          cd zlib-${ZLIB_VERSION}
-          ./configure --prefix="${LBPM_ZLIB_DIR}"
-          make -j
-          make install
-
-      - name: Build HDF5 (parallel)
-        if: steps.cache-deps.outputs.cache-hit != 'true'
-        run: |
-          wget -q https://sourceforge.net/projects/hdf5.mirror/files/hdf5_${HDF5_VERSION}/hdf5-${HDF5_VERSION}.tar.gz/download -O hdf5-${HDF5_VERSION}.tar.gz
-          tar -xzf hdf5-${HDF5_VERSION}.tar.gz
-          cd hdf5-${HDF5_VERSION}
-          CC="${MPI_DIR}/bin/mpicc" CXX="${MPI_DIR}/bin/mpicxx" CXXFLAGS="-fPIC -O3 -std=c++14" \
-            ./configure --prefix="${LBPM_HDF5_DIR}" --enable-parallel --enable-shared --with-zlib="${LBPM_ZLIB_DIR}"
-          make -j
-          make install
-      
-      # Ensure the cached/restored MPI is on PATH
-      - name: Add MPI to PATH
-        run: echo "${MPI_DIR}/bin" >> $GITHUB_PATH          
-
-      - name: Configure CMake
-        run: |
-          cmake -S LBPM -B build \
-            -D USE_SILO=0 \
-            -D USE_TIMER=0 \
-            -D USE_CUDA=0 \
-            -D CMAKE_BUILD_TYPE=Release \
-            -D CMAKE_C_COMPILER:PATH="${MPI_DIR}/bin/mpicc" \
-            -D CMAKE_CXX_COMPILER:PATH="${MPI_DIR}/bin/mpicxx" \
-            -D MPI_CXX_COMPILER="${MPI_DIR}/bin/mpicxx" \
-            -D CMAKE_C_FLAGS="-fPIC" \
-            -D CMAKE_CXX_FLAGS="-fPIC" \
-            -D CMAKE_CXX_STD=14 \
-            -D TEST_MAX_PROCS=1 \
-            -D HDF5_DIRECTORY="${LBPM_HDF5_DIR}"
- 
-      - name: build and make
-        run: |
-          cd build
-          make install
-          
-      - name: tests
-        run: |
-          ctest --test-dir build --output-on-failure
+          docker build --pull --target build-gpu \
+            --build-arg BASE_PREFIX --build-arg BASE_VERSION \
+            --build-arg BUILD_JOBS -f docker/Dockerfile .
