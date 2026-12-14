@@ -1,39 +1,42 @@
-name: build_guide
-
-# Generate sphinx docs
+name: Build Sphinx documentation
 
 on:
+  workflow_call:
   workflow_dispatch:
 
-jobs:
+permissions:
+  contents: read
 
+jobs:
   build_docs_job:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write  
     steps:
       - name: Checkout
-        uses: actions/checkout@v2.3.4
+        uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v2.2.1
+        uses: actions/setup-python@v6
         with:
-          python-version: 3.9
+          python-version: "3.12"
 
       - name: Install dependencies
         run: |
-          python -m pip install -U sphinx
-          python -m pip install sphinx-rtd-theme
-          python -m pip install breathe
-          python -m pip install ghp-import
+          sudo apt-get update
+          sudo apt-get install -y doxygen
+          python -m pip install -r docs/requirements.txt
 
-      - name: make the sphinx docs
+      - name: Build Doxygen XML
         run: |
-          make -C docs clean
-          make -C docs html
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DONLY_BUILD_DOCS=ON -DUSE_DOXYGEN=ON
+          cmake --build build --target doc
+          test -f build/doc/xml/index.xml
 
-      - name: Run ghp-import
-        run: |
-          ghp-import -n -p -f ~/local/doc/build/html
+      - name: Build HTML documentation
+        run: python -m sphinx -E -a -W --keep-going -b html docs/source docs/_build/html
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs/_build/html
 
 

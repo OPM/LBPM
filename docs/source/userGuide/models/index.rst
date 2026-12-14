@@ -8,16 +8,32 @@ Currently supported lattice Boltzmann models
    :glob:
    :maxdepth: 2
 
-   color/*
-
    mrt/*
 
-   cell/*
-   
    greyscale/*
+   
+   color/*
+
+   cell/*
 
    greyscaleColor/*
 
    freeEnergy/*
+
+   morph/*
+
+   rev/*
+
+###############################################################################
+LBPM Support Routines
+###############################################################################
+
+Support Routines
+
+.. toctree::
+   :glob:
+   :maxdepth: 2
+
+   domain/*
 
    

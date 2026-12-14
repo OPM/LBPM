@@ -1,0 +1,5 @@
+sphinx
+sphinx-rtd-theme
+sphinx-rtd-size
+sphinxcontrib-bibtex
+breathe
