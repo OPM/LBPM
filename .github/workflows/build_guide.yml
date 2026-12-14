@@ -21,14 +21,22 @@ jobs:
 
       - name: Install dependencies
         run: |
-          python -m pip install sphinx sphinx-rtd-theme sphinx-rtd-size sphinxcontrib-bibtex
+          sudo apt-get update
+          sudo apt-get install -y doxygen
+          python -m pip install -r docs/requirements.txt
+
+      - name: Build Doxygen XML
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DONLY_BUILD_DOCS=ON -DUSE_DOXYGEN=ON
+          cmake --build build --target doc
+          test -f build/doc/xml/index.xml
 
       - name: Build HTML documentation
-        run: python -m sphinx -b html docs-sphinx/source docs-sphinx/_build/html
+        run: python -m sphinx -E -a -W --keep-going -b html docs/source docs/_build/html
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v4
         with:
-          path: docs-sphinx/_build/html
+          path: docs/_build/html
 
 

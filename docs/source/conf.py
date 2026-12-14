@@ -12,6 +12,7 @@
 #
 import os
 import sys
+from pathlib import Path
 # sys.path.insert(0, os.path.abspath('.'))
 
 
@@ -30,10 +31,25 @@ release = '1.0'
 # Add any Sphinx extension module names here, as strings. They can be
 # extensions coming with Sphinx (named 'sphinx.ext.*') or your custom
 # ones.
+
 extensions = [
-    'sphinx.ext.imgmath',
-    'breathe'
+    "breathe",
+    'sphinx.ext.mathjax',
+    'sphinx_rtd_size',
+    'sphinxcontrib.bibtex'
 ]
+
+math_number_all = True
+math_eqref_format = "Eq. ({number})"
+numfig = True
+numfig_format = {
+    'figure': 'Fig. %s -',
+    'table': 'Table %s -',
+}
+
+bibtex_bibfiles = ['references.bib']
+bibtex_encoding = 'utf-8'
+bibtex_default_style = 'unsrt'
 
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ['_templates']
@@ -41,8 +57,11 @@ templates_path = ['_templates']
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
 # This pattern also affects html_static_path and html_extra_path.
-exclude_patterns = []
-
+exclude_patterns = [
+    "_build",
+    "**.ipynb_checkpoints",
+    "**/.ipynb_checkpoints/*",
+]
 
 # -- Options for HTML output -------------------------------------------------
 
@@ -58,22 +77,27 @@ html_static_path = ['_static']
 
 ## Read the docs style:
 if os.environ.get('READTHEDOCS') != 'True':
-    try:
-        import sphinx_rtd_theme
-    except ImportError:
-        pass  # assume we have sphinx >= 1.3
-    else:
-        html_theme_path = [sphinx_rtd_theme.get_html_theme_path()]
     html_theme = 'sphinx_rtd_theme'
     
 #def setup(app):
 #    app.add_stylesheet("fix_rtd.css")
 
+sphinx_rtd_size_width = "100%"
+
+html_css_files = [
+    'css/eqno.css',
+    'css/sidebar.css',
+    'css/background-table-transparent.css',
+    ]
+
+html_js_files = ["css/sidebar.js"]
 
 # -- Breathe configuration -------------------------------------------------
 
 breathe_projects = {
-	"LBPM Doxygen": "/home/mcclurej/local/dev/LBPM/doc/xml/"
+    "LBPM Doxygen": str(
+        Path(__file__).resolve().parents[2] / "build" / "doc" / "xml"
+    )
 }
 breathe_default_project = "LBPM Doxygen"
 breathe_default_members = ('members', 'undoc-members')
