@@ -37,6 +37,7 @@ jobs:
             --env BUILD_JOBS \
             --env OMPI_ALLOW_RUN_AS_ROOT=1 \
             --env OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
+            --env OMPI_MCA_plm_rsh_agent=/bin/false \
             "${BASE_PREFIX}lbpm-base-dev:${BASE_VERSION}" \
             bash -euo pipefail -c '
               cmake -S /home/lbpm/source -B . \
