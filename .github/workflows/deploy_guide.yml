@@ -2,7 +2,7 @@ name: Build and deploy Sphinx documentation to Pages
 
 on:
   push:
-    branches: ["master", "docs-sphinx"]
+    branches: ["master", "docs-sphinx", "docs-merge"]
   workflow_dispatch:
 
 permissions:
